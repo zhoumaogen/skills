@@ -90,6 +90,24 @@ class SyncCliTests(unittest.TestCase):
         self.assertEqual(len(payload["targets"]), 1)
         self.assertEqual(payload["targets"][0]["creates"], 1)
 
+    def test_already_mirrored_peer_does_not_request_user_input(self):
+        peer = self.home / ".cursor" / "skills"
+        peer.mkdir(parents=True)
+        import shutil
+        shutil.copytree(self.source, peer / "demo")
+        result = self._run(
+            "--source", str(self.source),
+            "--user-home", str(self.home),
+            "--json",
+        )
+        payload = json.loads(result.stdout)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(payload["requires_user_input"])
+        self.assertEqual(payload["targets"], [])
+        self.assertTrue(any(
+            item["reason"] == "already mirrored" for item in payload["skipped"]
+        ))
+
     # -- apply behaviour ----------------------------------------------------
 
     def test_apply_writes_only_the_approved_target(self):

@@ -113,6 +113,16 @@ class SyncCoreTests(unittest.TestCase):
             )
         self.assertIn(peer.resolve(), roots)
 
+    def test_default_user_home_prefers_windows_userprofile(self):
+        userprofile = self.root / "windows-user"
+        userprofile.mkdir()
+        with mock.patch.object(sync_core.os, "name", "nt"):
+            home = sync_core.default_user_home({
+                "USERPROFILE": str(userprofile),
+                "HOME": str(self.root / "posix-home"),
+            })
+        self.assertEqual(home, userprofile.resolve())
+
     def test_source_own_root_is_discovered_then_skipped_at_execute(self):
         # The source's own skills root should appear in discovery so it can
         # be reported and later skipped, not silently hidden.

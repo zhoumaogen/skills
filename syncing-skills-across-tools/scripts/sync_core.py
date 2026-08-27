@@ -107,6 +107,46 @@ def _remove_tree(path: Path) -> None:
 # Source validation & directory discovery
 # --------------------------------------------------------------------------- #
 
+def default_user_home(env: Optional[Mapping[str, str]] = None) -> Optional[Path]:
+    """Resolve the current user's home directory without guessing a tool root.
+
+    Windows exposes the authoritative profile path via ``USERPROFILE`` (or the
+    ``HOMEDRIVE``/``HOMEPATH`` pair).  POSIX environments use ``HOME``.  The
+    resolved path must already exist and be a real directory; this helper never
+    creates directories.
+    """
+    environment = dict(env or os.environ)
+    candidates: list[str] = []
+    if os.name == "nt":
+        userprofile = environment.get("USERPROFILE")
+        if userprofile:
+            candidates.append(userprofile)
+        homedrive = environment.get("HOMEDRIVE")
+        homepath = environment.get("HOMEPATH")
+        if homedrive and homepath:
+            candidates.append(f"{homedrive}{homepath}")
+    home = environment.get("HOME")
+    if home:
+        candidates.append(home)
+    try:
+        candidates.append(str(Path.home()))
+    except (OSError, RuntimeError):
+        pass
+
+    seen: set[str] = set()
+    for raw in candidates:
+        try:
+            resolved = Path(raw).expanduser().resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        key = _path_key(resolved)
+        if key in seen:
+            continue
+        seen.add(key)
+        if resolved.is_dir() and not _is_link_like(resolved):
+            return resolved
+    return None
+
 def validate_source(source: Path) -> tuple:
     """Return (resolved_path, skill_name) or raise ValueError."""
     resolved = source.expanduser().resolve(strict=True)
@@ -143,7 +183,8 @@ def discover_skills_roots(
     source, _ = validate_source(source)
 
     homes: list = []
-    raw_homes: list = [user_home, env.get("HOME"), env.get("USERPROFILE")]
+    detected_home = default_user_home(env)
+    raw_homes: list = [user_home, detected_home, env.get("HOME"), env.get("USERPROFILE")]
     try:
         raw_homes.append(Path.home())
     except (OSError, RuntimeError):
@@ -152,6 +193,7 @@ def discover_skills_roots(
     if source.parent.name.casefold() == "skills" and len(source.parents) >= 3:
         raw_homes.append(source.parent.parent.parent)
 
+    seen_homes: set[str] = set()
     for raw_home in raw_homes:
         if raw_home is None:
             continue
@@ -159,6 +201,10 @@ def discover_skills_roots(
             home = Path(raw_home).expanduser().resolve(strict=True)
         except (OSError, RuntimeError):
             continue
+        home_key = _path_key(home)
+        if home_key in seen_homes:
+            continue
+        seen_homes.add(home_key)
         if home.is_dir() and not _is_link_like(home):
             homes.append(home)
 

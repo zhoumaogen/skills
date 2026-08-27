@@ -9,6 +9,19 @@ description: Use when creating, modifying, updating, repairing, or synchronizing
 
 Treat the edited Skill as the only source of truth. Never write to a target before the user has seen and explicitly approved the normalized target paths and deletion summary in the current conversation.
 
+## Default discovery
+
+When the user does not provide a specific skills directory, resolve the current
+user home first and scan it for existing peer `skills` directories. On Windows,
+use `%USERPROFILE%` as the primary answer, then `%HOMEDRIVE%%HOMEPATH%`, and
+finally the runtime home fallback. On POSIX, use `$HOME` and then the runtime
+home fallback. Scan only the home itself and its direct child tool directories;
+never recurse through projects, caches, plugins, or dependencies.
+
+Only ask the user for a path after this automatic home discovery completes and
+finds no existing peer directory. A supplied `--user-home`/tool root overrides
+the detected home, but does not authorize creating a missing `skills` root.
+
 ## Required workflow
 
 1. Finish and validate the source Skill.
@@ -29,14 +42,16 @@ Treat the edited Skill as the only source of truth. Never write to a target befo
 - If no peer directory is found, ask for an existing tool root or `skills` directory.
 - If the user declines or does not reply, stop without target changes.
 
-Never guess a directory, create a tool root, manually copy around the script, or reuse stale approval.
+Never guess a tool-specific directory, create a tool root, manually copy around
+the script, or reuse stale approval. Deterministic OS user-home discovery is
+allowed and should run before asking the user for a path.
 
 ## Quick reference
 
 | Situation | Required action |
 |---|---|
 | Preview found peers | Show exact paths and deletion counts, then wait |
-| No peer found | Ask for an existing tool root or `skills` path |
+| No peer found after automatic home scan | Ask for an existing tool root or `skills` path |
 | User approved a subset | Pass only that subset as `--approved-target` |
 | Fingerprint changed | Preview again and request new approval |
 

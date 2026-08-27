@@ -38,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--source", required=True,
                         help="Authoritative source Skill directory (must contain SKILL.md).")
     parser.add_argument("--user-home", default=None,
-                        help="User home directory for automatic discovery.")
+                        help="Override the automatically detected user home directory.")
     parser.add_argument("--target", action="append", default=[],
                         help="Extra tool root or skills directory (repeatable).")
     mode = parser.add_mutually_exclusive_group()
@@ -79,7 +79,13 @@ def _summarize_plan(plan: sync_core.TargetPlan) -> dict:
 
 def _preview(args, source, skill_name, plans, skipped, fingerprint) -> int:
     summaries = [_summarize_plan(p) for p in plans]
-    requires_input = len(plans) == 0
+    # A peer that is already mirrored is still a valid discovered target.  Ask
+    # for a path only when discovery found the source directory and no peer
+    # skills directory at all.
+    has_peer = bool(plans) or any(
+        item.get("reason") != "source directory" for item in skipped
+    )
+    requires_input = not has_peer
 
     if args.as_json:
         print(json.dumps({
@@ -178,7 +184,14 @@ def main(argv=None) -> int:
         sys.stderr.write(f"invalid source: {error}\n")
         return sync_core.ExitCode.INVALID_INPUT
 
-    user_home = Path(args.user_home) if args.user_home else None
+    # Resolve the user's profile before discovery so a missing --user-home does
+    # not immediately turn into a request for manual paths.  The core discovery
+    # function repeats this as a fallback for library callers.
+    user_home = (
+        Path(args.user_home)
+        if args.user_home
+        else sync_core.default_user_home(dict(os.environ))
+    )
     explicit_targets = [Path(t) for t in args.target]
     try:
         roots = sync_core.discover_skills_roots(
