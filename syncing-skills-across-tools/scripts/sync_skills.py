@@ -63,6 +63,19 @@ def exit_code_for_results(results) -> sync_core.ExitCode:
     return sync_core.ExitCode.SUCCESS
 
 
+def _bytes_to_kb(size_bytes: int) -> float:
+    return round(size_bytes / 1024, 2)
+
+
+def _format_size(size_bytes: int) -> str:
+    return f"{size_bytes / 1024:.2f} KB ({size_bytes} bytes)"
+
+
+def _format_signed_size(size_bytes: int) -> str:
+    sign = "+" if size_bytes > 0 else ""
+    return f"{sign}{size_bytes / 1024:.2f} KB ({sign}{size_bytes} bytes)"
+
+
 def _summarize_plan(plan: sync_core.TargetPlan) -> dict:
     creates = sum(1 for op in plan.operations if op.action == "create")
     replaces = sum(1 for op in plan.operations if op.action == "replace")
@@ -74,11 +87,22 @@ def _summarize_plan(plan: sync_core.TargetPlan) -> dict:
         "replaces": replaces,
         "deletes": deletes,
         "operations": len(plan.operations),
+        "current_size_bytes": plan.target_size_bytes,
+        "current_size_kb": _bytes_to_kb(plan.target_size_bytes),
+        "expected_size_bytes": plan.source_size_bytes,
+        "expected_size_kb": _bytes_to_kb(plan.source_size_bytes),
+        "estimated_net_change_bytes": plan.estimated_net_change_bytes,
+        "estimated_net_change_kb": _bytes_to_kb(plan.estimated_net_change_bytes),
     }
 
 
-def _preview(args, source, skill_name, plans, skipped, fingerprint) -> int:
+def _preview(
+    args, source, skill_name, plans, skipped, fingerprint, source_size_bytes
+) -> int:
     summaries = [_summarize_plan(p) for p in plans]
+    estimated_total_net_change_bytes = sum(
+        plan.estimated_net_change_bytes for plan in plans
+    )
     # A peer that is already mirrored is still a valid discovered target.  Ask
     # for a path only when discovery found the source directory and no peer
     # skills directory at all.
@@ -93,6 +117,12 @@ def _preview(args, source, skill_name, plans, skipped, fingerprint) -> int:
             "skill_name": skill_name,
             "mode": "dry-run",
             "plan_fingerprint": fingerprint,
+            "source_size_bytes": source_size_bytes,
+            "source_size_kb": _bytes_to_kb(source_size_bytes),
+            "estimated_total_net_change_bytes": estimated_total_net_change_bytes,
+            "estimated_total_net_change_kb": _bytes_to_kb(
+                estimated_total_net_change_bytes
+            ),
             "requires_confirmation": len(plans) > 0,
             "requires_user_input": requires_input,
             "targets": summaries,
@@ -102,6 +132,11 @@ def _preview(args, source, skill_name, plans, skipped, fingerprint) -> int:
         print(f"Source:           {source}")
         print(f"Skill:            {skill_name}")
         print(f"Plan fingerprint: {fingerprint}")
+        print(f"Source size:                {_format_size(source_size_bytes)}")
+        print(
+            "Estimated total net change: "
+            f"{_format_signed_size(estimated_total_net_change_bytes)}"
+        )
         if skipped:
             print("\nSkipped:")
             for item in skipped:
@@ -111,6 +146,12 @@ def _preview(args, source, skill_name, plans, skipped, fingerprint) -> int:
             for item in summaries:
                 print(f"  {item['destination']}")
                 print(f"    +{item['creates']} create  ~{item['replaces']} replace  -{item['deletes']} delete")
+                print(f"    Current size: {item['current_size_kb']:.2f} KB")
+                print(f"    Expected size: {item['expected_size_kb']:.2f} KB")
+                print(
+                    "    Estimated net change: "
+                    f"{_format_signed_size(item['estimated_net_change_bytes'])}"
+                )
         if requires_input:
             print("\nNo peer skills directory found.")
             print("Provide an existing tool root or skills directory.")
@@ -217,7 +258,15 @@ def main(argv=None) -> int:
 
     if args.apply:
         return _apply(args, source, skill_name, plans, skipped, fingerprint)
-    return _preview(args, source, skill_name, plans, skipped, fingerprint)
+    return _preview(
+        args,
+        source,
+        skill_name,
+        plans,
+        skipped,
+        fingerprint,
+        sync_core.manifest_size_bytes(source_manifest),
+    )
 
 
 if __name__ == "__main__":

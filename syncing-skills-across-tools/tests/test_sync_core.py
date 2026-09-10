@@ -160,6 +160,22 @@ class SyncCoreTests(unittest.TestCase):
             {("replace", "a.txt"), ("create", "b.txt"), ("delete", "stale.txt")},
         )
 
+    def test_plan_reports_source_target_and_net_size_in_bytes(self):
+        source = self._make_skill(".codex", "demo", {"a.txt": "new", "b.txt": "add"})
+        (source / "SKILL.md").write_bytes(b"s" * 50)
+        skills_root = self.root / ".cursor" / "skills"
+        target = skills_root / "demo"
+        target.mkdir(parents=True)
+        (target / "SKILL.md").write_bytes(b"t" * 50)
+        (target / "a.txt").write_text("old", encoding="utf-8")
+        (target / "stale.txt").write_text("remove", encoding="utf-8")
+
+        plan = sync_core.plan_target(source, skills_root)
+
+        self.assertEqual(plan.source_size_bytes, 56)
+        self.assertEqual(plan.target_size_bytes, 59)
+        self.assertEqual(plan.estimated_net_change_bytes, -3)
+
     # -- fingerprint --------------------------------------------------------
 
     def test_fingerprint_is_stable_and_changes_with_source(self):
@@ -189,6 +205,26 @@ class SyncCoreTests(unittest.TestCase):
         fp_both = sync_core.plan_fingerprint(manifest, [plan_a, plan_b])
         fp_one = sync_core.plan_fingerprint(manifest, [plan_a])
         self.assertNotEqual(fp_both, fp_one)
+
+    def test_fingerprint_changes_when_target_size_estimate_changes(self):
+        source = self._make_skill(".codex", "demo", {"a.txt": "source"})
+        peer = self.root / ".cursor" / "skills"
+        target = peer / "demo"
+        target.mkdir(parents=True)
+        (target / "a.txt").write_text("x", encoding="utf-8")
+        manifest = sync_core.build_manifest(source)
+        first_plan = sync_core.plan_target(source, peer)
+        first_fingerprint = sync_core.plan_fingerprint(manifest, [first_plan])
+
+        (target / "a.txt").write_text("longer", encoding="utf-8")
+        second_plan = sync_core.plan_target(source, peer)
+        second_fingerprint = sync_core.plan_fingerprint(manifest, [second_plan])
+
+        self.assertEqual(
+            [(op.action, op.relative_path) for op in first_plan.operations],
+            [(op.action, op.relative_path) for op in second_plan.operations],
+        )
+        self.assertNotEqual(first_fingerprint, second_fingerprint)
 
     # -- approval selection -------------------------------------------------
 

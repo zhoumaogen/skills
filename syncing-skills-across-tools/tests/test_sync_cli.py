@@ -90,6 +90,40 @@ class SyncCliTests(unittest.TestCase):
         self.assertEqual(len(payload["targets"]), 1)
         self.assertEqual(payload["targets"][0]["creates"], 1)
 
+    def test_preview_json_reports_source_and_estimated_size_change_in_kb(self):
+        (self.source / "SKILL.md").write_bytes(b"x" * 1024)
+        peer = self.home / ".cursor" / "skills"
+        peer.mkdir(parents=True)
+
+        payload = self._preview_json()
+
+        self.assertEqual(payload["source_size_bytes"], 1024)
+        self.assertEqual(payload["source_size_kb"], 1.0)
+        self.assertEqual(payload["estimated_total_net_change_bytes"], 1024)
+        self.assertEqual(payload["estimated_total_net_change_kb"], 1.0)
+        target = payload["targets"][0]
+        self.assertEqual(target["current_size_bytes"], 0)
+        self.assertEqual(target["current_size_kb"], 0.0)
+        self.assertEqual(target["expected_size_bytes"], 1024)
+        self.assertEqual(target["expected_size_kb"], 1.0)
+        self.assertEqual(target["estimated_net_change_bytes"], 1024)
+        self.assertEqual(target["estimated_net_change_kb"], 1.0)
+
+    def test_preview_text_reports_source_and_total_size_before_confirmation(self):
+        (self.source / "SKILL.md").write_bytes(b"x" * 1024)
+        peer = self.home / ".cursor" / "skills"
+        peer.mkdir(parents=True)
+
+        result = self._run(
+            "--source", str(self.source),
+            "--user-home", str(self.home),
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Source size:                1.00 KB", result.stdout)
+        self.assertIn("Estimated total net change: +1.00 KB", result.stdout)
+        self.assertIn("Estimated net change: +1.00 KB", result.stdout)
+
     def test_already_mirrored_peer_does_not_request_user_input(self):
         peer = self.home / ".cursor" / "skills"
         peer.mkdir(parents=True)

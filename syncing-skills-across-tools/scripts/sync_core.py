@@ -45,6 +45,12 @@ class TargetPlan:
     skills_root: Path
     destination: Path
     operations: tuple  # tuple[Operation, ...]
+    source_size_bytes: int
+    target_size_bytes: int
+
+    @property
+    def estimated_net_change_bytes(self) -> int:
+        return self.source_size_bytes - self.target_size_bytes
 
 
 @dataclass(frozen=True)
@@ -259,6 +265,11 @@ def build_manifest(root: Path) -> dict:
     return manifest
 
 
+def manifest_size_bytes(manifest: Mapping[str, ManifestEntry]) -> int:
+    """Return the logical byte size of all regular files in *manifest*."""
+    return sum(entry.size for entry in manifest.values() if entry.kind == "file")
+
+
 def plan_target(source: Path, skills_root: Path) -> TargetPlan:
     """Compute create/replace/delete operations to mirror *source* into *skills_root*."""
     source, skill_name = validate_source(source)
@@ -276,7 +287,13 @@ def plan_target(source: Path, skills_root: Path) -> TargetPlan:
             operations.append(Operation("delete", relative, tgt.kind))
         elif src != tgt:
             operations.append(Operation("replace", relative, src.kind))
-    return TargetPlan(skills_root, destination, tuple(operations))
+    return TargetPlan(
+        skills_root,
+        destination,
+        tuple(operations),
+        manifest_size_bytes(source_manifest),
+        manifest_size_bytes(target_manifest),
+    )
 
 
 def plan_fingerprint(source_manifest: Mapping[str, ManifestEntry], plans: Sequence[TargetPlan]) -> str:
@@ -297,6 +314,10 @@ def plan_fingerprint(source_manifest: Mapping[str, ManifestEntry], plans: Sequen
         digest.update(b"\n")
     for plan in sorted(plans, key=lambda p: _path_key(p.destination)):
         digest.update(_path_key(plan.destination).encode("utf-8"))
+        digest.update(b"\n")
+        digest.update(str(plan.source_size_bytes).encode("ascii"))
+        digest.update(b":")
+        digest.update(str(plan.target_size_bytes).encode("ascii"))
         digest.update(b"\n")
         for op in plan.operations:
             digest.update(op.action.encode("utf-8"))

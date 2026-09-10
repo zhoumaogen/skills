@@ -7,7 +7,7 @@ description: Use when creating, modifying, updating, repairing, or synchronizing
 
 ## Core rule
 
-Treat the edited Skill as the only source of truth. Never write to a target before the user has seen and explicitly approved the normalized target paths and deletion summary in the current conversation.
+Treat the edited Skill as the only source of truth. Never write to a target before the user has seen and explicitly approved the normalized target paths, deletion summary, source Skill size, and estimated target size changes in the current conversation. Sizes are logical file sizes reported in KB, where 1 KB is 1024 bytes.
 
 ## Default discovery
 
@@ -26,7 +26,7 @@ the detected home, but does not authorize creating a missing `skills` root.
 
 1. Finish and validate the source Skill.
 2. Run the bundled script without `--apply` and request JSON output.
-3. Present the source, every target absolute path, and each create/replace/delete count.
+3. Present the source, its size in KB, every target absolute path, each create/replace/delete count, each target's estimated net size change in KB, and the total estimated net size change.
 4. Ask whether to synchronize to exactly those targets. Stop and wait.
 5. After explicit approval, run with the returned plan fingerprint and only the approved paths.
 6. If the plan changed, return to step 2 and ask again.
@@ -35,6 +35,7 @@ the detected home, but does not authorize creating a missing `skills` root.
 ## Approval gate
 
 - Treat the user's initial request to create and sync as intent, not final approval.
+- Ask for approval only after showing the source size and per-target and total estimated net size changes in KB.
 - Accept approval only after showing the final normalized paths and deletion counts in the current conversation.
 - Treat vague replies, silence, and approval from an earlier conversation as no approval.
 - Apply only to paths explicitly approved in the latest reply.
@@ -50,7 +51,7 @@ allowed and should run before asking the user for a path.
 
 | Situation | Required action |
 |---|---|
-| Preview found peers | Show exact paths and deletion counts, then wait |
+| Preview found peers | Show exact paths, deletion counts, source size, and estimated net size changes in KB, then wait |
 | No peer found after automatic home scan | Ask for an existing tool root or `skills` path |
 | User approved a subset | Pass only that subset as `--approved-target` |
 | Fingerprint changed | Preview again and request new approval |
