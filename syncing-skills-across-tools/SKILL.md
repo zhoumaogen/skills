@@ -1,6 +1,6 @@
 ---
 name: syncing-skills-across-tools
-description: Use when creating, modifying, updating, repairing, or synchronizing a Skill that may need to be mirrored across multiple AI coding tools or skills directories.
+description: Preview and synchronize a Skill to existing peer AI-tool skills directories when cross-tool mirroring is requested or required.
 ---
 
 # Syncing Skills Across Tools
