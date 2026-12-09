@@ -16,7 +16,7 @@ user home first and scan it for existing peer `skills` directories. On Windows,
 use `%USERPROFILE%` as the primary answer, then `%HOMEDRIVE%%HOMEPATH%`, and
 finally the runtime home fallback. On POSIX, use `$HOME` and then the runtime
 home fallback. Scan only the home itself and its direct child tool directories;
-never recurse through projects, caches, plugins, or dependencies.
+never recurse through projects, caches, plugins, or dependencies. Also check the fixed agy location ``<user-home>/.gemini/antigravity/builtin/skills`` and include it only when the directory already exists.
 
 Only ask the user for a path after this automatic home discovery completes and
 finds no existing peer directory. A supplied `--user-home`/tool root overrides

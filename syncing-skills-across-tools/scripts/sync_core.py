@@ -184,7 +184,7 @@ def discover_skills_roots(
     """Find candidate ``skills`` roots under the user home and explicit targets.
 
     Only checks the home itself (``<home>/skills``) and direct one-level
-    children (``<home>/<tool>/skills``). Never recurses deeper.
+    children (``<home>/<tool>/skills``) and the fixed agy path.
     """
     source, _ = validate_source(source)
 
@@ -219,6 +219,9 @@ def discover_skills_roots(
         direct = home / "skills"
         if direct.is_dir() and not _is_link_like(direct):
             roots.append(direct.resolve())
+        agy = home / ".gemini" / "antigravity" / "builtin" / "skills"
+        if agy.is_dir() and not any(_is_link_like(path) for path in (agy, *tuple(agy.parents)[:3])):
+            roots.append(agy.resolve())
         try:
             children = sorted(home.iterdir(), key=lambda item: item.name.casefold())
         except PermissionError as error:
