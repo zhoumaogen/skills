@@ -1,0 +1,38 @@
+* { box-sizing: border-box }
+html { color-scheme: light }
+body { margin: 0; background: #f6f7f8; color: #203438; font: 16px/1.65 "Source Sans 3","Microsoft YaHei",system-ui,sans-serif }
+main { max-width: 1080px; margin: auto; padding: 30px clamp(16px,4vw,44px) 54px }
+header { border-top: 2px solid #425862; padding-top: 18px }
+h1,h2,h3,h4 { line-height: 1.38 }
+h1 { font-size: clamp(25px,3.4vw,36px); margin: 6px 0 12px }
+h2 { font-size: 24px; margin: 28px 0 12px }
+h3 { font-size: 20px; margin: 6px 0 10px }
+h4 { font-size: 15px; margin: 12px 0 4px }
+p,ol,ul { margin: 5px 0 10px }
+ol,ul { padding-left: 1.7em }
+article { padding: clamp(14px,2.8vw,28px); border: 1px solid #ced7d6; background: #fff; margin: 12px 0 18px }
+.prompt { white-space: pre-wrap; overflow-wrap: anywhere }
+.grid,.sides { display: grid; gap: 12px; margin: 10px 0 }
+.grid { grid-template-columns: repeat(3,minmax(0,1fr)) }
+.sides { grid-template-columns: 1fr 1fr }
+.side,.metric { min-width: 0; padding: 10px 14px; overflow-wrap: anywhere }
+.metric { background: #fff; border: 1px solid #dae2df }
+.sideA { border-top: 3px solid #57738e; background: #eff3f6 }
+.sideB { border-top: 3px solid #176d53; background: #eaf4ee }
+.side h4,.metric h4 { margin-top: 0 }
+.scroll { overflow-x: auto }
+.scroll table { border-collapse: collapse; width: 100%; font-size: 14px }
+.scroll th,.scroll td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid #dae2df }
+details { margin: 8px 0 }
+summary { cursor: pointer }
+.bar { display: grid; grid-template-columns: 14px 1fr minmax(8ch,auto); align-items: center; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums }
+.bar span { width: 11ch; text-align: right; justify-self: end }
+.track { height: 8px; background: #e3e8e6 }
+.track i { display: block; height: 100% }
+.track .A { background: #57738e }
+.track .B { background: #176d53 }
+a { color: #175b50; text-underline-offset: 3px; overflow-wrap: anywhere }
+footer,.small { font-size: 13px; color: #4b625e }
+footer { border-top: 1px solid #d7dedc; padding-top: 9px }
+@media (max-width: 680px) { .grid,.sides { grid-template-columns: 1fr } main { padding-top: 12px } }
+@media print { body { background: white } h2,h3,h4 { break-after: avoid } .side,.metric { break-inside: avoid } }

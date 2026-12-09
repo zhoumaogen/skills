@@ -1,0 +1,7 @@
+.attempt-strip { display: inline-flex; gap: 4px; vertical-align: middle }
+.attempt-mark { display: inline-block; width: 10px; height: 10px; box-sizing: border-box; border: 1px solid transparent }
+.attempt-mark.pass { background: #21854d }
+.attempt-mark.fail { background: #bc3640 }
+.attempt-mark.unknown { background: #78848d }
+.attempt-mark.empty { border-color: #9aa8af }
+.attempt-key .attempt-mark { margin-inline: 12px 4px; vertical-align: baseline }
