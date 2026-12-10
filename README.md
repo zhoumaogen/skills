@@ -13,6 +13,7 @@
 | 技能 | 简介 | 链接 |
 |------|------|------|
 | **syncing-skills-across-tools** | 在多个 AI 编程工具的 skills 目录之间预览并同步同一 Skill（先 dry-run 展示路径与删除计数，经明确批准后再 apply）。 | [目录](https://github.com/zhoumaogen/skills/tree/main/syncing-skills-across-tools) · [SKILL.md](https://github.com/zhoumaogen/skills/blob/main/syncing-skills-across-tools/SKILL.md) |
+| **evaluate-dev-guide** | 通过真实需求和缺陷修复的 A/B 对照，评估开发文档对指定代码模块的帮助，输出业务验收和累计 HTML 报告。 | [目录](evaluate-dev-guide/) · [SKILL.md](evaluate-dev-guide/SKILL.md) |
 
 ## syncing-skills-across-tools
 
@@ -40,6 +41,10 @@ python -B scripts/sync_skills.py --source <skill-dir> --apply \
 ```text
 skills/
 ├── README.md
+├── evaluate-dev-guide/
+│   ├── SKILL.md
+│   ├── references/
+│   └── scripts/
 └── syncing-skills-across-tools/
     ├── SKILL.md
     ├── scripts/
