@@ -15,9 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import adapter_loader
 from evidence import digest, load_plan, preflight, read_json, write_json
 from fixtures import sample_native_adapter as native
+from fixtures.resume import resume_proof
 from fixtures.business_cases import check_snapshot, deliver_config, register_business_tasks
 from formal_protocol import BASE_DIMENSIONS
-from render_report import costs, render
+from render_report import EvidenceFiles, costs, read_run, render
 from snapshot import capture
 
 
@@ -37,12 +38,13 @@ class HostEvidenceTest(unittest.TestCase):
         task = dict(id='P01', title='T', source='request', prompt='deliver', deliverable='answer',
                     method='observe', criteria=['pass'], points=['guide'], dimensions=list(BASE_DIMENSIONS),
                     rules=[dict(id='R', section='§1', quote='guide', criterion=1)])
-        self.plan = dict(phase='formal', protocol=6, tier=3, agent='alpha-cli', date='2030-01-15', module='订单',
+        self.plan = dict(phase='formal', protocol=7, tier=3, agent='alpha-cli', date='2030-01-15', module='订单',
                          model='M', effort='high', guide=self.guide.name, guide_sha256=digest(self.guide.read_bytes()),
                          baseline={'rules': 'sha256:' + digest(self.rules.read_bytes())},
                          tasks=[task, dict(task, id='P02', prompt='second'), dict(task, id='P03', prompt='third')],
                          budget={'minutes': 30, 'interventions': 3})
         register_business_tasks(self.root, self.plan['tasks'])
+        self.plan['resume'] = resume_proof(self.root, self.plan, mode='read')
         write_json(self.root/'plan.json', self.plan)
         loader = patch.object(adapter_loader, '_load', return_value=native)
         loader.start()
@@ -150,6 +152,87 @@ class HostEvidenceTest(unittest.TestCase):
         write_json(self.root/'results.json', result)
         return pair
 
+    def test_preflight_requires_real_resume_and_candidate_handshake(self):
+        saved = self.plan.pop('resume')
+        write_json(self.root/'plan.json', self.plan)
+        with self.assertRaisesRegex(ValueError, '续接证明'):
+            self.prepare('A')
+        self.plan['protocol'] = 6
+        write_json(self.root/'plan.json', self.plan)
+        self.assertEqual(load_plan(self.root, archived=True)['protocol'], 6)
+        with self.assertRaisesRegex(ValueError, 'protocol=7'):
+            self.prepare('A')
+        self.plan['protocol'] = 7
+        self.plan['resume'] = dict(saved, mode='manual')
+        write_json(self.root/'plan.json', self.plan)
+        with self.assertRaisesRegex(ValueError, '用户的明确同意'):
+            self.prepare('A')
+        path = self.root/saved['after']
+        real = path.read_bytes()
+        wrong = real.replace(b'["model", "M", "high", "resume-probe"', b'["model", "M", "high", "other"')
+        self.assertNotEqual(wrong, real)
+        path.write_bytes(wrong)
+        self.plan['resume'] = dict(saved, after_sha256=digest(wrong))
+        write_json(self.root/'plan.json', self.plan)
+        with self.assertRaisesRegex(ValueError, 'wrong runtime context'):
+            self.prepare('A')
+        path.write_bytes(real)
+        self.plan['resume'] = saved
+        write_json(self.root/'plan.json', self.plan)
+        log = self.root/'empty.jsonl'
+        log.write_bytes(b' ')
+        args = SimpleNamespace(round_dir=self.root, task='P01', repeat=1, group='A', chat='A', log=log)
+        original = native.check_ready
+        with patch.object(native, 'check_ready', side_effect=lambda raw, plan, chat:
+                          original(raw, plan, chat) if raw.strip() else {'mode': 'read'}):
+            with self.assertRaisesRegex(ValueError, '非空的原生握手日志'):
+                preflight(args)
+        self.assertFalse((self.root/'preflight').exists())
+
+    def test_closure_rejects_unjustified_failure_and_three_non_red_marks(self):
+        self.progressive_results()
+        results = read_json(self.root/'results.json')
+        task = self.plan['tasks'][0]
+        group = results['pairs'][0]['A']
+        group['first']['checks'] = [False]
+
+        def evaluate():
+            return read_run(EvidenceFiles(self.root), self.plan, task, 1, 'A', group, set(), version=7)
+
+        with self.assertRaisesRegex(ValueError, '一绿或三红'):
+            evaluate()
+        group['stop'] = dict(kind='budget', reason='时间用尽', proof=dict(file='rules.txt', locator='计时'))
+        with self.assertRaisesRegex(ValueError, '尚未达到'):
+            evaluate()
+        del group['stop']
+        log = self.root/'A.log'
+        for phase, outcome in [('attempt2', None), ('final', False)]:
+            with log.open('ab') as stream:
+                stream.write(lines(['ask', phase], ['reply', 'revised'], ['done', 1, None]))
+            stage = self.freeze('A', phase)
+            stage['checks'] = [outcome]
+            if phase == 'attempt2':
+                group['attempts'] = [stage]
+            else:
+                group['final'] = stage
+        with self.assertRaisesRegex(ValueError, '一绿或三红'):
+            evaluate()
+        group['stop'] = dict(kind='attempt_limit', reason='三次均已提交，第二次证据不足',
+                             proof=dict(file='rules.txt', locator='验收记录'))
+        facts = evaluate()
+        self.assertEqual([attempt['outcome'] for attempt in facts['attempts']], [False, None, False])
+        self.assertEqual(facts['stop']['kind'], 'attempt_limit')
+        del group['stop']
+        group['attempts'][0]['checks'] = [False]
+        delivery = group['attempts'][0].pop('delivery')
+        group['attempts'][0]['delivery'] = None
+        with self.assertRaisesRegex(ValueError, '一绿或三红'):
+            evaluate()
+        group['attempts'][0]['delivery'] = delivery
+        facts = evaluate()
+        self.assertEqual([attempt['outcome'] for attempt in facts['attempts']], [False, False, False])
+        self.assertNotIn('stop', facts)
+
     def test_text_reply_alone_cannot_pass_business_development(self):
         self.progressive_results(artifact_for_b=False)
         with self.assertRaisesRegex(ValueError, '交付|产物|改动'):
@@ -177,6 +260,7 @@ class HostEvidenceTest(unittest.TestCase):
         install = self.root/'skill'
         shutil.copytree(package, install, ignore=shutil.ignore_patterns('__pycache__'))
         self.plan['agent'] = 'fresh-fixture-peer'
+        self.plan['resume'] = resume_proof(self.root, self.plan)
         write_json(self.root/'plan.json', self.plan)
         adapter = install/'agents'/self.plan['agent']/'adapter.py'
         adapter.parent.mkdir()

@@ -17,6 +17,7 @@ import adapter_loader
 from dimension_results import DIMENSIONS
 from evidence import digest, preflight, read_json, write_json
 from fixtures import sample_native_adapter
+from fixtures.resume import resume_proof
 from fixtures.business_cases import check_snapshot, deliver_config, register_business_tasks
 from formal_protocol import ACTIVE_BASE_DIMENSIONS, BASE_DIMENSIONS, scheduled_pairs
 from render_report import ROUND_DIMENSIONS, EvidenceFiles, read_run, render, round_pair_panel, round_rating_panel
@@ -153,11 +154,14 @@ class DimensionReportTest(unittest.TestCase):
         for index in (1, 5):
             tasks[index].update(points=[], rules=[])
         by_id = {t['id']: t for t in tasks}
-        plan = dict(phase='formal', protocol=6, tier=9, agent='fixture', module='订单', model='test', effort='medium',
+        plan = dict(phase='formal', protocol=7, tier=9, agent='fixture', module='订单', model='test', effort='medium',
                     date='2030-01-15', guide=guide.name, guide_sha256=digest(guide.read_bytes()),
                     baseline={'rules':'sha256:'+digest(proof.read_bytes())}, tasks=tasks,
                     budget=dict(minutes=30, interventions=3))
+        plan['resume'] = resume_proof(root, plan)
         write_json(root/'plan.json', plan)
+        stopped = root/'stopped.txt'
+        stopped.write_text('评估会话第 2 条记录。用户说：样例题验收至此。', encoding='utf8')
         schedule = scheduled_pairs(plan)
         summaries = {str(n):dict(conclusion=f'累计{n}轮结论', scope=f'截至{n}轮', isolation=proof.name,
                                  cleanup=proof.name) for n in (3, 6, 9)}
@@ -197,6 +201,9 @@ class DimensionReportTest(unittest.TestCase):
                     pair[group] = dict(first=dict(log=folder+'/session.jsonl', receipt=folder+'/receipt.json',
                                                   delivery=folder+'/reply.md', note='已验收', **verdict),
                                        reads=reads, hits=['业务结果' if verdict['checks'][0] else False for _ in by_id[tid]['points']])
+                    if tid == 'T1':
+                        pair[group]['stop'] = dict(kind='user_stop', reason='用户要求结束本题',
+                                                   proof=dict(file=stopped.name, locator='评估会话第 2 条记录'))
                     if tid == 'T2' and group == 'A':
                         with log.open('ab') as stream:
                             for event in [['ask', '再次归档生成了第二个归档号，请修复。'], ['reply', '已修复并交付配置。']]:
@@ -258,6 +265,7 @@ class DimensionReportTest(unittest.TestCase):
             html = (checkpoint/name).read_text(encoding='utf8')
             self.assertEqual(re.findall(r'<h2>(.*?)</h2>', html), ['评估结论', '综合结果', '分项评估', '资源消耗', '适用范围'])
             self.assertNotIn('href=', html)
+            self.assertIn('A 组提前结案　用户要求结束本题', html)
             for process_text in ('本阶段最高', '开场前状态', '原始提示词', '阶段继续决定', '评估者验收记录'):
                 self.assertNotIn(process_text, html)
             articles = re.findall(r'<article class="evaluation-round">.*?</article>', html, re.S)
@@ -380,10 +388,6 @@ class DimensionReportTest(unittest.TestCase):
             legacy = read_json(replay/'metrics.json')
             self.assertEqual((legacy['guide_rating']['score'], legacy['guide_rating']['grade']),
                              {3: (45, 'B'), 6: (60, 'B'), 9: (75, 'A')}[end])
-            for runs in metrics['runs'].values():
-                for run in runs:
-                    for group in 'AB':
-                        del run[group]['attempts']
             self.assertEqual(legacy['runs'], metrics['runs'])
             self.assertEqual(len(legacy['dimensions']), 10)
             self.assertNotIn('S 级单轮条件', (replay/name).read_text(encoding='utf8'))

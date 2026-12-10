@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from fixtures.resume import resume_proof
 from evidence import digest, load_plan, measure, read_json, write_json
 from formal_protocol import BASE_DIMENSIONS
 from fixtures.business_cases import register_business_tasks
@@ -59,7 +60,7 @@ class PracticalTest(unittest.TestCase):
                          criteria=[f'约束 {i}' for i in range(8)], points=[], method='业务入口',
                          kind='defect', criterion_sources=[dict(type='guide', guide='§3', quote='累计退款金额', basis='核对退款记录') for _ in range(7)] +
                          [dict(type='extension', guide='§3', quote='累计退款金额', basis='按两次退款的累计额核对')])
-        self.plan = dict(phase='formal', protocol=6, agent='codex', module='结算', model='model', effort='medium', date='2030-01-15',
+        self.plan = dict(phase='formal', protocol=7, agent='codex', module='结算', model='model', effort='medium', date='2030-01-15',
                          guide='guide.txt', guide_sha256=digest((self.root/'guide.txt').read_bytes()),
                          baseline={'service': '1'*40}, budget={'minutes': 30, 'interventions': 3},
                          tasks=[self.task, dict(self.task, kind='feature', id='F05'),
@@ -74,6 +75,7 @@ class PracticalTest(unittest.TestCase):
         regular = self.plan['tasks'][-1]
         regular['rules'] = [dict(id='R', section='§3', quote='累计退款金额', criterion=1)]
         register_business_tasks(self.root, [regular])
+        self.plan['resume'] = resume_proof(self.root, self.plan)
 
     def check_plan(self, archived=False):
         write_json(self.root/'plan.json', self.plan)
@@ -126,6 +128,7 @@ class PracticalTest(unittest.TestCase):
             (root/'guide.txt').write_bytes((self.root/'guide.txt').read_bytes())
             (root/'proof.txt').write_text('本次模拟全部排除，逐项保留记录', encoding='utf8')
             plan = dict(self.plan, tasks=tasks)
+            plan['resume'] = resume_proof(root, plan)
             if previous:
                 plan['previous_report_sha256'] = digest(previous.read_bytes())
             else:
@@ -189,7 +192,7 @@ class PracticalTest(unittest.TestCase):
         case = self.task.pop('defect_case')
         self.plan['protocol'] = 3
         self.check_plan(archived=True)
-        self.plan['protocol'] = 6
+        self.plan['protocol'] = 7
         with self.assertRaisesRegex(ValueError, 'defect_case'):
             self.check_plan()
         for changes, message in [
@@ -212,18 +215,18 @@ class PracticalTest(unittest.TestCase):
     def test_extension_and_archived_formal(self):
         self.plan['protocol'] = 2
         self.assertEqual(len(self.check_plan(archived=True)['tasks']), 3)
-        with self.assertRaisesRegex(ValueError, 'protocol=6'):
+        with self.assertRaisesRegex(ValueError, 'protocol=7'):
             self.check_plan()
         self.task['criterion_sources'][-1] = dict(type='business', basis='既有约束')
         with self.assertRaisesRegex(ValueError, '推导'):
             self.check_plan(archived=True)
         del self.plan['protocol']
         self.plan['tasks'] = [{k:v for k,v in self.task.items() if k not in ('kind', 'criterion_sources')}]
-        with self.assertRaisesRegex(ValueError, 'protocol=6'):
+        with self.assertRaisesRegex(ValueError, 'protocol=7'):
             self.check_plan()
         self.assertEqual(self.check_plan(archived=True)['phase'], 'formal')
         self.plan['phase'] = 'pilot'
-        with self.assertRaisesRegex(ValueError, 'protocol=6'):
+        with self.assertRaisesRegex(ValueError, 'protocol=7'):
             self.check_plan()
         self.assertEqual(self.check_plan(archived=True)['phase'], 'pilot')
 

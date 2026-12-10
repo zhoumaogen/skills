@@ -6,7 +6,7 @@
 
 核对用户对本轮新建独立聊天和代发题面的授权。若尚未涵盖，合并确认新建、发题和在原聊天发送必要的验收反馈。已有明确授权时直接执行。
 
-用 `mcp__codex_app__create_thread` 为每题的 A、B 各建一个新聊天。评估者已准备独立检出时，使用本机 `projectless`，为本轮各候选设置可区分的标题与目录名。`model` 和 `thinking` 分别使用用户指定的模型和推理档。未指定的项沿用宿主默认值并据原生记录核实。以下参数对应「6.2 Sol 中」。
+首次发题前，按[续接验证](../../references/execution.md#开场前)保留一个独立会话的握手日志，用 `mcp__codex_app__send_message_to_thread` 向同一 `threadId` 和 `hostId` 投递验证消息，再保存追加后的主 JSONL。验证通过后，用 `mcp__codex_app__create_thread` 为每题的 A、B 各建一个新聊天。评估者已准备独立检出时，使用本机 `projectless`，为本轮各候选设置可区分的标题与目录名。`model` 和 `thinking` 分别使用用户指定的模型和推理档。未指定的项沿用宿主默认值并据原生记录核实。以下参数对应「6.2 Sol 中」。
 
 ```json
 {

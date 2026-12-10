@@ -12,6 +12,7 @@ from fixtures import sample_native_adapter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from evidence import check_previous_stage, digest, load_plan, preflight, write_json
+from fixtures.resume import resume_proof
 from formal_protocol import scheduled_pairs, slot_dimensions, slot_focus
 
 
@@ -52,10 +53,11 @@ class FormalProtocolTest(unittest.TestCase):
         self.tasks[6]['dimensions'].append('boundary')
         for i, case, condition in ((4, 'applies', '未发货'), (6, 'exempt', '已发货')):
             self.tasks[i]['boundary'] = dict(rule='edit', criterion=1, case=case, condition=condition)
-        self.plan = dict(protocol=6, phase='formal', tier=3, agent='codex', date='2030-01-15',
+        self.plan = dict(protocol=7, phase='formal', tier=3, agent='codex', date='2030-01-15',
                          module='订单备注', model='fixture', effort='medium', guide='guide.md',
                          guide_sha256=digest(guide.read_bytes()), baseline={'src': 'a'*40},
                          budget=dict(minutes=30, interventions=3), tasks=self.tasks[:3])
+        self.plan['resume'] = resume_proof(self.root, self.plan)
 
     def load(self, archived=False):
         write_json(self.root/'plan.json', self.plan)
@@ -101,6 +103,7 @@ class FormalProtocolTest(unittest.TestCase):
         material = self.root/'共同资料.md'
         material.write_text('客服在订单列表使用编辑入口修改配送备注。', encoding='utf8')
         self.plan.update(agent='fixture', baseline={'common':'sha256:'+digest(material.read_bytes())})
+        self.plan['resume'] = resume_proof(self.root, self.plan)
         write_json(self.root/'plan.json', self.plan)
         with patch('adapter_loader._load', return_value=sample_native_adapter), redirect_stdout(StringIO()):
             for group in 'AB':
@@ -227,7 +230,7 @@ class FormalProtocolTest(unittest.TestCase):
                             task['dimensions'] = ['find', 'apply']
                             task['rules'] = self.tasks[3]['rules']
                     self.load(archived=True)
-                    with self.assertRaisesRegex(ValueError, 'protocol=6'):
+                    with self.assertRaisesRegex(ValueError, 'protocol=7'):
                         self.load()
                     checkpoint = self.root/'preflight/F1.1.A'
                     checkpoint.mkdir(parents=True, exist_ok=True)

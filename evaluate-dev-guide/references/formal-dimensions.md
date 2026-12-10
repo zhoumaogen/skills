@@ -59,7 +59,7 @@
 
 ## 计划如何填写
 
-常规正式计划使用 `protocol=6`。每题在 `scenario` 登记业务场景，在 `criterion_sources` 按 `criteria` 顺序登记依据，字段见[记录契约](records.md)。默认上限 `tier=9` 对应三轮九项，先冻结七道不同业务题。从第 1～3 题与第 4～6 题各选一道填 `"repeats":2`，两次复测依次排在第 8、9 项。两轮上限为六项，登记六道题各一次。一轮上限为三项，登记三道题各一次。
+常规正式计划使用 `protocol=7`。每题在 `scenario` 登记业务场景，在 `criterion_sources` 按 `criteria` 顺序登记依据，字段见[记录契约](records.md)。默认上限 `tier=9` 对应三轮九项，先冻结七道不同业务题。从第 1～3 题与第 4～6 题各选一道填 `"repeats":2`，两次复测依次排在第 8、9 项。两轮上限为六项，登记六道题各一次。一轮上限为三项，登记三道题各一次。
 
 每题在 `task.dimensions` 登记 `first_delivery`（报告显示“业务验收”）、`independence`、`knowledge`。凡有 `criterion_sources.type="extension"` 的题，再登记 `transfer`。首批三道题至少有一个必过的延伸项。第 4 至 7 题分别追加 `find`、`apply`、`gap`、`boundary`。第 8、9 项独立复测各自的原题，生成器据此核对 `stability`。复测覆盖原题预先登记的验收项。
 

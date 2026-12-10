@@ -130,7 +130,7 @@ def gap_result(book, plan, task, pair, facts, report, identity):
     criterion = task['gap']['criterion']
     a, b = (facts[g]['first']['checks'][criterion-1] for g in 'AB')
     refs = [ref, dict(file=source, locator=gap['section'])]
-    if plan['protocol'] == 6:
+    if plan['protocol'] >= 6:
         for group in 'AB':
             refs.extend(first_proofs(pair, group, facts, criterion))
     report['gap']['rows'].append(dict(

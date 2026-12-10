@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from evidence import READY, digest, preflight, write_json
+from fixtures.resume import resume_proof
 from formal_protocol import BASE_DIMENSIONS
 from fixtures.business_cases import check_snapshot, deliver_config, register_business_tasks
 from render_report import EvidenceFiles, start_record
@@ -31,13 +32,14 @@ class ReferencePromptTest(unittest.TestCase):
         task = dict(id='F01', title='退款', source='需求', prompt='核对退款金额并交付结果。',
                     deliverable='核对结果', method='独立计算', criteria=['金额相符'], points=['金额相符'], dimensions=list(BASE_DIMENSIONS),
                     rules=[dict(id='R1', section='§1', quote='仅提供给指南组的正文', criterion=1)])
-        self.plan = dict(phase='formal', protocol=6, tier=3, agent='codex', module='订单', model='test', effort='medium',
+        self.plan = dict(phase='formal', protocol=7, tier=3, agent='codex', module='订单', model='test', effort='medium',
                          date='2030-01-15', guide=self.guide.name, guide_sha256=digest(self.guide.read_bytes()),
                          instructions='规则', baseline={'规则': 'sha256:' + digest(self.rules.read_bytes())},
                          budget={'minutes': 30, 'interventions': 3},
                          tasks=[dict(task, attachments={'需求': 'sha256:' + digest(self.spec.read_bytes())}),
                                 dict(task, id='F02', prompt='核对冲销金额。'), dict(task, id='F03', prompt='核对结算币种。')])
         register_business_tasks(self.root, self.plan['tasks'])
+        self.plan['resume'] = resume_proof(self.root, self.plan)
 
     def opening(self, task, group, resources, resource_refs=()):
         write_json(self.root / 'plan.json', self.plan)
@@ -135,6 +137,7 @@ class ReferencePromptTest(unittest.TestCase):
         adapter.parent.mkdir()
         shutil.copyfile(package / 'tests/fixtures/sample_native_adapter.py', adapter)
         self.plan['agent'] = 'fixture'
+        self.plan['resume'] = resume_proof(self.root, self.plan)
         write_json(self.root / 'plan.json', self.plan)
         (self.root / 'proof.txt').write_text('题面与交付一致', encoding='utf8')
         pair = dict(task='F02', repeat=1, finding='两组都交付')

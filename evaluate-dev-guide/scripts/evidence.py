@@ -12,6 +12,10 @@ from pathlib import Path, PureWindowsPath
 from adapter_loader import adapter_for, require
 from formal_protocol import check_formal_plan, scheduled_pairs
 
+RESUME_PROTOCOL = 7
+RESUME_PROMPT = '请在当前会话仅回复“续接成功”，不要调用工具。'
+RESUME_REPLY = '续接成功'
+
 PRACTICAL = {'defect': '缺陷修复', 'feature': '需求开发'}
 ORIGINS = {'guide': '指南明确规则', 'extension': '指南延伸', 'business': '独立业务规则'}
 
@@ -83,14 +87,17 @@ def check_defect_case(root, task, mandatory, guide_text):
 def load_plan(root, *, archived=False):
     p = read_json(root / 'plan.json')
     protocol = p.get('protocol', 1)
-    require(type(protocol) is int and protocol in (1, 2, 3, 4, 5, 6), '实验协议版本未知')
-    if not archived and protocol != 6:
+    require(type(protocol) is int and 1 <= protocol <= RESUME_PROTOCOL, '实验协议版本未知')
+    if not archived and protocol < RESUME_PROTOCOL:
         start = next((root/'preflight').glob('*/state.json'), None)
-        require(protocol in (4, 5) and start is not None, '新计划须使用 protocol=6；旧计划可归档重建，已开场的四、五版计划可续跑')
+        require(protocol in (4, 5, 6) and start is not None,
+                '新计划须使用 protocol=7。旧计划可归档重建，已有真实握手的第四至六版计划可续跑')
         state = read_json(start)
         require(state['plan_sha256'] == digest((root/'plan.json').read_bytes())
                 and state['opening_sha256'] == digest((start.parent/'opening.txt').read_bytes()), '原开场与冻结计划不符')
-        session_plan(p, state, (start.parent/'session.jsonl').read_bytes())
+        before = (start.parent/'session.jsonl').read_bytes()
+        require(before.strip(), '旧计划续跑须有非空原生握手日志')
+        session_plan(p, state, before)
     if protocol >= 4:
         require(p.get('phase') == 'formal', '新计划只设正式轮，phase 须为 formal')
         require('agent' in p, '正式轮须在 plan.json 明确登记 agent')
@@ -105,7 +112,7 @@ def load_plan(root, *, archived=False):
     if 'guide_text' in p:
         guide_text = local_file(root, p['guide_text'])
         require(digest(guide_text.read_bytes()) == p['guide_text_sha256'], '指南文本摘录与登记的 SHA-256 不一致')
-    guide_content = guide_text.read_text(encoding='utf-8-sig') if protocol == 6 else None
+    guide_content = guide_text.read_text(encoding='utf-8-sig') if protocol >= 6 else None
     require(p['baseline'] and p['tasks'], '缺少共同基线或任务')
     for name, version in p['baseline'].items():
         require(re.fullmatch(r'[\w-]+(?:\.[\w-]+)*', name), '资源简称应为单个名称')
@@ -132,21 +139,21 @@ def load_plan(root, *, archived=False):
         if kind in PRACTICAL:
             unique = {''.join(c.split()).casefold() for c in criteria}
             require(len(criteria) >= 8 and len(unique) == len(criteria), f'{key} 须有至少 8 项不同的验收标准')
-        if protocol == 6 and kind == 'regular':
+        if protocol >= 6 and kind == 'regular':
             scenario = task.get('scenario')
             require(isinstance(scenario, dict) and scenario.get('kind') in ('feature', 'defect'),
                     f'{key} 须登记需求开发或缺陷修复业务场景 scenario')
             check_business_baseline(root, key, scenario, defect=scenario['kind'] == 'defect')
-        if kind in PRACTICAL or protocol == 6:
+        if kind in PRACTICAL or protocol >= 6:
             sources = task.get('criterion_sources')
             require(isinstance(sources, list) and len(sources) == len(criteria), f'{key} 每项须登记判据来源')
             for item in sources:
                 require(isinstance(item, dict) and isinstance(item.get('type'), str) and item['type'].strip() and
                         isinstance(item.get('basis'), str) and item['basis'].strip(), f'{key} 缺少判据依据')
                 if item['type'] not in ORIGINS:
-                    require(protocol == 6 and isinstance(item.get('label'), str) and item['label'].strip(),
+                    require(protocol >= 6 and isinstance(item.get('label'), str) and item['label'].strip(),
                             f'{key} 自定义判据来源须提供 label')
-                if protocol == 6 and item['type'] in ('guide', 'extension'):
+                if protocol >= 6 and item['type'] in ('guide', 'extension'):
                     require(isinstance(item.get('guide'), str) and item['guide'].strip(), f'{key} 须登记指南章节')
                     quote = item.get('quote')
                     require(isinstance(quote, str) and quote.strip() and quote.strip().replace('\r\n', '\n') in guide_content,
@@ -197,14 +204,25 @@ def load_plan(root, *, archived=False):
                 '基础正式轮只登记常规题。选定的加测题另冻计划并登记原正式报告摘要')
         if protocol >= 4:
             check_formal_plan(p, guide_text)
+    if protocol >= RESUME_PROTOCOL:
+        check_resume(root, p)
     return p
+
+
+def candidate_ready(raw, plan, chat):
+    if plan.get('protocol', 1) >= RESUME_PROTOCOL:
+        require(raw.strip(), '正式发题须有非空的原生握手日志')
+        require(chat != plan['resume']['chat'], '续接验证会话不能复用为正式候选')
+    settings = adapter_for(plan).check_ready(raw, plan, chat)
+    require(isinstance(settings, dict), '宿主握手须返回可比较的设置字典')
+    return settings
 
 
 def session_plan(plan, state, before):
     """从已封存的握手重查主会话，供快照和报告核对后续事件。"""
     require(state.get('agent', plan.get('agent', 'codex')) == plan.get('agent', 'codex'), '开场宿主与预登记不同')
     require(state['log_sha256'] == digest(before), '开场日志被改写')
-    settings = adapter_for(plan).check_ready(before, plan, state['chat'])
+    settings = candidate_ready(before, plan, state['chat'])
     if 'agent' in state:
         require(settings == state['settings'], '开场记录的宿主设置与原生日志不同')
     return dict(plan, chat=state['chat'], settings=settings)
@@ -220,6 +238,34 @@ def business_rows(adapter, raw, before, plan):
     require(len(events) == len(suffix.splitlines()), '宿主解析后的事件数量和原始行数不同')
     adapter.check_model(events, plan)
     return list(enumerate(events, len(before.splitlines()) + 1))
+
+
+def check_resume(root, plan):
+    proof = plan.get('resume')
+    require(isinstance(proof, dict) and proof.get('mode') in ('auto', 'manual'), '缺少发题前的原会话续接证明')
+    require(all(isinstance(proof.get(k), str) and proof[k].strip() for k in ('entry', 'chat')),
+            '续接证明须登记实际入口和原生会话 ID')
+    if proof['mode'] == 'manual':
+        consent = proof.get('consent')
+        require(isinstance(consent, dict) and all(isinstance(consent.get(k), str) and consent[k].strip()
+                                                for k in ('reply', 'source')),
+                '手动续接须登记用户的明确同意和会话来源')
+
+    before = local_file(root, proof.get('before')).read_bytes()
+    after = local_file(root, proof.get('after')).read_bytes()
+    require(before.strip(), '续接证明须包含非空的原生握手日志')
+    require(digest(before) == proof.get('before_sha256') and digest(after) == proof.get('after_sha256'),
+            '续接原生日志与预登记摘要不符')
+    adapter = adapter_for(plan)
+    chat = proof['chat']
+    settings = adapter.check_ready(before, plan, chat)
+    require(isinstance(settings, dict), '续接验证须取得可比较的握手设置')
+    rows = business_rows(adapter, after, before, dict(plan, chat=chat, settings=settings))
+    inputs = adapter.measure(rows, {})['inputs']
+    reply = adapter.last_reply(rows)
+    require(len(inputs) == 1 and inputs[0][1] == RESUME_PROMPT and reply is not None and
+            reply[0] > inputs[0][0] and reply[1].strip() == RESUME_REPLY,
+            '续接证明须包含发送到原会话的验证消息和相应最终答复')
 
 
 def continuation_after(results, end):
@@ -255,8 +301,7 @@ def preflight(args):
     require(task and 1 <= args.repeat <= task.get('repeats', 1), '运行不在预登记任务内')
     check_previous_stage(root, plan, args.task, args.repeat)
     raw = args.log.read_bytes()
-    settings = adapter_for(plan).check_ready(raw, plan, args.chat)
-    require(isinstance(settings, dict), '宿主握手须返回可比较的设置字典')
+    settings = candidate_ready(raw, plan, args.chat)
     baselines, resources, locations = expected_resources(plan, task), {}, {}
     candidate_refs = {}
     for entry in getattr(args, 'resource_ref', ()):

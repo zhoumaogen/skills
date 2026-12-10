@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from adapter_loader import adapter_for
 from dimension_results import DIMENSIONS, evaluate_dimensions, transfer_dimension
-from evidence import (ORIGINS, PRACTICAL, business_rows, check_previous_stage, continuation_after, digest,
+from evidence import (ORIGINS, PRACTICAL, RESUME_PROTOCOL, business_rows, check_previous_stage, continuation_after, digest,
                       expected_resources, load_plan, local_file, origin_label, read_json, require, session_plan, write_json)
 from formal_protocol import ACTIVE_BASE_DIMENSIONS, BASE_DIMENSIONS, scheduled_pairs, slot_dimensions, slot_focus
 from guide_rating import LEGACY_GRADE_BANDS, RATING_VERSION, guide_rating
@@ -90,7 +90,7 @@ def start_record(book, plan, task, rep, group):
 def stage_record(book, plan, task, stage, before, opening, phase=None):
     """以已封存握手为边界，只统计当前业务阶段。"""
     path = book.file(stage['log'])
-    business_task = plan.get('protocol') == 6
+    business_task = plan.get('protocol', 1) >= 6
     implementation = []
     if 'receipt' in stage:
         receipt_path = book.file(stage['receipt'])
@@ -167,7 +167,27 @@ def stage_record(book, plan, task, stage, before, opening, phase=None):
                  passed=(stage['delivery'] is not None and all_required
                          and facts['seconds'] <= plan['budget']['minutes'] * 60
                          and facts['interventions'] <= plan['budget']['interventions']))
+    if plan.get('protocol', 1) >= RESUME_PROTOCOL:
+        verified = all_required or any(checks[i-1] is False for i in mandatory)
+        facts['outcome'] = facts['passed'] if stage['delivery'] is not None and verified else None
     return facts, rows
+
+
+def early_stop(book, plan, stop, final, submissions):
+    require(isinstance(stop, dict) and stop.get('kind') in ('user_stop', 'budget', 'attempt_limit'),
+            '交付验收未出现一绿或三红时须登记结案原因。接入或环境异常按排除样本处理')
+    text_field(stop, 'reason')
+    proof = stop.get('proof')
+    require(isinstance(proof, dict), '提前结案须有可定位的证据')
+    text_field(proof, 'locator')
+    require(book.file(proof['file']).stat().st_size > 0, '提前结案证据不能为空')
+    if stop['kind'] == 'budget':
+        budget = plan['budget']
+        require(final['seconds'] >= budget['minutes'] * 60 or final['interventions'] >= budget['interventions'],
+                '结案时的实际用时或介入次数尚未达到预登记预算')
+    if stop['kind'] == 'attempt_limit':
+        require(submissions == 3, '只有三次实际提交才可按次数上限结案')
+    return stop
 
 
 def read_run(book, plan, task, rep, group, run, seen, version=1):
@@ -177,7 +197,9 @@ def read_run(book, plan, task, rep, group, run, seen, version=1):
     require(not identities.intersection(seen), '有效样本复用了聊天或代码工作树')
     seen.update(identities)
     first, rows = stage_record(book, context, task, run['first'], before, opening, 'first')
-    if version in (4, 5, 6, 7):
+    strict = plan.get('protocol', 1) >= RESUME_PROTOCOL
+    track_attempts = strict or version in (4, 5, 6, 7)
+    if track_attempts:
         intermediate = run.get('attempts', [])
         require(isinstance(intermediate, list) and len(intermediate) <= 1 and (not intermediate or 'final' in run),
                 '每组最多三次交付，第二次快照须位于首次与最终交付之间')
@@ -201,12 +223,12 @@ def read_run(book, plan, task, rep, group, run, seen, version=1):
         final, _ = stage_record(book, context, task, run['final'], before, opening, 'final')
     else:
         final = first
-    hits = run.get('final_hits', run['hits']) if version in (4, 5, 6, 7) else run['hits']
+    hits = run.get('final_hits', run['hits']) if track_attempts else run['hits']
     require(isinstance(hits, list) and len(hits) == len(task['points']), '知识命中须覆盖该题所有适用点')
     require(all(v is False or v is None or (isinstance(v, str) and v.strip()) for v in hits),
             '确认命中请写可定位的应用证据。无命中填 false，无法判断填 null')
     by_line = dict(rows)
-    reads = run.get('final_reads', run['reads']) if version in (4, 5, 6, 7) else run['reads']
+    reads = run.get('final_reads', run['reads']) if track_attempts else run['reads']
     require(isinstance(reads, list) and (group == 'B' or not reads), 'A 读取指南的运行须列为条件破坏')
     if reads:
         guide_text = book.file(plan.get('guide_text', plan['guide'])).read_text(encoding='utf-8-sig')
@@ -217,8 +239,14 @@ def read_run(book, plan, task, rep, group, run, seen, version=1):
                 '阅读证据须同时命中交付前的原生工具输出和冻结的指南原文')
     facts = dict(chat=state['chat'], settings=context['settings'], preflight=base, first=first, final=final, hits=hits,
                  hit_count=sum(isinstance(v, str) for v in hits), reads=reads)
-    if version in (4, 5, 6, 7):
+    if track_attempts:
         facts['attempts'] = attempts
+    if strict:
+        outcomes = [attempt['outcome'] for attempt in attempts]
+        if True not in outcomes and outcomes.count(False) < 3:
+            submissions = int(run['first']['delivery'] is not None)
+            submissions += sum(stage['delivery'] is not None for _, stage in stages)
+            facts['stop'] = early_stop(book, plan, run.get('stop'), final, submissions)
     return facts
 
 
@@ -427,7 +455,7 @@ def round_pair_panel(task, pair, facts, strips=False, first_pass_only=False):
         return ''.join(attempt_status(select(stage)) for stages in attempts for stage in stages)
 
     required = task.get('required', range(1, len(task['criteria'])+1))
-    result = render_outcomes(lambda stage: stage['passed'])
+    result = render_outcomes(lambda stage: stage.get('outcome', stage['passed']))
     rows = [f'<tr><th scope="row">交付验收结果</th>{result}</tr>']
     for index, criterion in enumerate(task['criteria'], 1):
         label = criterion if index in required else f'{criterion}（观察项）'
@@ -1045,13 +1073,16 @@ def render(root, append_to=None, through=None):
     root = root.resolve()
     book = EvidenceFiles(root)
     plan = load_plan(root, archived=True)
-    business_task = plan.get('protocol') == 6
+    business_task = plan.get('protocol', 1) >= 6
     full_dimensions = plan.get('protocol', 1) >= 5 and 'previous_report_sha256' not in plan
     if append_to is not None:
         require(plan['phase'] == 'formal' and plan.get('protocol', 1) >= 2 and 'previous_report_sha256' in plan,
                 '追加前须在新版正式计划冻结 previous_report_sha256')
     book.file('plan.json')
     book.file(plan['guide'])
+    if plan.get('protocol', 1) >= RESUME_PROTOCOL:
+        for key in ('before', 'after'):
+            book.file(plan['resume'][key])
     if 'guide_text' in plan:
         book.file(plan['guide_text'])
     results = read_json(book.file('results.json'))
@@ -1133,6 +1164,10 @@ def render(root, append_to=None, through=None):
         else:
             panels[tid, rep] = (formal_pair_panel(task, pair, facts) if compact
                                 else pair_panel(book, task, pair, facts, full_dimensions, business_task))
+        for g in 'AB':
+            if 'stop' in facts[g]:
+                reason = escape(facts[g]['stop']['reason'])
+                panels[tid, rep] += f'<p class="small">{g} 组提前结案　{reason}</p>'
         valid.add((tid,rep))
     for item in results.get('excluded', []):
         key = item['task'], item['repeat']

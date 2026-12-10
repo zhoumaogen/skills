@@ -91,7 +91,7 @@ def check_formal_plan(plan, guide):
     expected_dimensions = [{'find', 'apply'}] * 3 + [{'gap'}, {'boundary'}, {'boundary'}]
     if ten:
         expected_dimensions = [set(BASE_DIMENSIONS).union(focus) for focus in SLOT_FOCUS[:total]]
-        if plan['protocol'] == 6 and all(isinstance(task.get('dimensions'), list)
+        if plan['protocol'] >= 6 and all(isinstance(task.get('dimensions'), list)
                                          and 'feedback' not in task['dimensions']
                                          and 'resources' not in task['dimensions'] for task in tasks):
             base = set(ACTIVE_BASE_DIMENSIONS) - {'transfer'}
