@@ -16,7 +16,10 @@ user home first and scan it for existing peer `skills` directories. On Windows,
 use `%USERPROFILE%` as the primary answer, then `%HOMEDRIVE%%HOMEPATH%`, and
 finally the runtime home fallback. On POSIX, use `$HOME` and then the runtime
 home fallback. Scan only the home itself and its direct child tool directories;
-never recurse through projects, caches, plugins, or dependencies. Also check the fixed agy location ``<user-home>/.gemini/config/skills`` and include it only when the directory already exists.
+never recurse through projects, caches, plugins, or dependencies. Also check these two locations relative to the current user home, and include each only if it already exists:
+
+- Antigravity (agy): `~/.gemini/config/skills`
+- MiniMax Code (mcode): `~/.minimax/agents/mavis/skills`
 
 Only ask the user for a path after this automatic home discovery completes and
 finds no existing peer directory. A supplied `--user-home`/tool root overrides

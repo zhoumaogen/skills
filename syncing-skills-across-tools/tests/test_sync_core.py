@@ -72,6 +72,15 @@ class SyncCoreTests(unittest.TestCase):
         self.assertIn(peer.resolve(), roots)
         self.assertNotIn(nested.resolve(), roots)
 
+    def test_known_nested_roots_are_discovered_only_when_present(self):
+        source = self._make_skill(".codex", "demo")
+        for relative in (".gemini/config/skills", ".minimax/agents/mavis/skills"):
+            peer = self.root / relative
+            self.assertNotIn(peer, sync_core.discover_skills_roots(source, self.root, (), {}))
+            self.assertFalse(peer.exists())
+            peer.mkdir(parents=True)
+            self.assertIn(peer.resolve(), sync_core.discover_skills_roots(source, self.root, (), {}))
+
     def test_discovery_reports_permission_denied_instead_of_returning_no_roots(self):
         source = self._make_skill(".codex", "demo")
         with mock.patch.object(Path, "iterdir", side_effect=PermissionError("denied")):
